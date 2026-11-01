@@ -86,21 +86,18 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App) {
         .then(|| app.selected_series().and_then(|s| s.error()))
         .flatten()
         .filter(|err| **err != crate::expr::ExprError::Empty);
-    let left = if let Some(err) = live_error {
-        Span::styled(format!("✗ {err}"), error_style)
+    let (left_text, left_style) = if let Some(err) = live_error {
+        (format!("✗ {err}"), error_style)
     } else if let Some(status) = &app.status {
-        Span::styled(
-            status.text.clone(),
-            if status.is_error {
-                error_style
-            } else {
-                info_style
-            },
-        )
+        let style = if status.is_error {
+            error_style
+        } else {
+            info_style
+        };
+        (status.text.clone(), style)
     } else {
-        Span::raw("")
+        (String::new(), info_style)
     };
-    frame.render_widget(Paragraph::new(Line::from(left)), area);
 
     let view = &app.project.view;
     let x_step = tick_step(view.width(), 10);
@@ -119,7 +116,18 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App) {
         if app.dirty { "*" } else { "" },
     );
     let right_width = u16::try_from(right.chars().count()).unwrap_or(u16::MAX);
-    if right_width + 20 < area.width {
+    let show_right = right_width + 20 < area.width;
+    // Never let a long message run underneath the view summary.
+    let left_width = if show_right {
+        usize::from(area.width - right_width - 2)
+    } else {
+        usize::from(area.width)
+    };
+    frame.render_widget(
+        Paragraph::new(Span::styled(truncate(&left_text, left_width), left_style)),
+        area,
+    );
+    if show_right {
         frame.render_widget(
             Paragraph::new(Span::styled(right, Style::new().fg(STEEL.to_color())))
                 .alignment(Alignment::Right),
@@ -128,7 +136,30 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App) {
     }
 }
 
+fn truncate(text: &str, width: usize) -> String {
+    if text.chars().count() <= width {
+        return text.to_string();
+    }
+    let kept: String = text.chars().take(width.saturating_sub(1)).collect();
+    format!("{kept}…")
+}
+
 fn draw_hints(frame: &mut Frame, area: Rect, app: &App) {
+    // The status row is taken by a path prompt, so show its feedback here.
+    if let (Mode::Prompt(_), Some(status)) = (&app.mode, &app.status) {
+        let style = if status.is_error {
+            Style::new()
+                .fg(RUST_RED.to_color())
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::new().fg(STEEL.to_color())
+        };
+        frame.render_widget(
+            Paragraph::new(Span::styled(status.text.clone(), style)),
+            area,
+        );
+        return;
+    }
     let hints: &[(&str, &str)] = match (&app.mode, app.focus) {
         (Mode::Edit(_), _) => &[("Enter", "apply"), ("Esc", "cancel"), ("^U", "clear")],
         (Mode::Prompt(_), _) => &[("Enter", "confirm"), ("Esc", "cancel"), ("^U", "clear")],
@@ -141,6 +172,7 @@ fn draw_hints(frame: &mut Frame, area: Rect, app: &App) {
             ("↑↓", "select"),
             ("Tab", "graph"),
             ("+/-", "zoom"),
+            ("b", "bounds"),
             ("0", "reset"),
             ("w", "save"),
             ("o", "open"),
@@ -151,6 +183,7 @@ fn draw_hints(frame: &mut Frame, area: Rect, app: &App) {
         (Mode::Normal, Focus::Plot) => &[
             ("←↑↓→", "pan"),
             ("+/-", "zoom"),
+            ("b", "bounds"),
             ("0", "reset"),
             ("g", "grid"),
             ("Tab", "expressions"),
@@ -178,4 +211,16 @@ fn draw_hints(frame: &mut Frame, area: Rect, app: &App) {
         used += needed;
     }
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::truncate;
+
+    #[test]
+    fn truncates_status_text() {
+        assert_eq!(truncate("short", 10), "short");
+        assert_eq!(truncate("a long message", 6), "a lon…");
+        assert_eq!(truncate("x", 0), "…");
+    }
 }

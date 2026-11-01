@@ -1,11 +1,11 @@
 //! SVG export of the current view.
 
 use std::fmt::Write as _;
-use std::fs;
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 
+use crate::fsutil::write_atomic;
 use crate::model::{Project, Series, Source};
 use crate::plot::{format_tick, series_segments, tick_step, ticks};
 use crate::theme::{GRAPHITE, SLATE, STEEL, WARM_LIGHT};
@@ -140,13 +140,28 @@ pub fn render(project: &Project) -> String {
     }
     svg.push_str("</g>\n");
 
-    let _ = writeln!(svg, r#"<g fill="{WARM_LIGHT}">"#);
-    for (row, series) in visible
+    let entries: Vec<&&Series> = visible
         .iter()
         .filter(|s| s.error().is_none())
         .take(MAX_LEGEND_ENTRIES)
-        .enumerate()
-    {
+        .collect();
+    if !entries.is_empty() {
+        let longest = entries
+            .iter()
+            .map(|s| s.label().chars().count())
+            .max()
+            .unwrap_or(0);
+        let box_w = (longest as f64 * 7.3 + 46.0).min(plot_w - 16.0);
+        let _ = writeln!(
+            svg,
+            r#"<rect x="{:.2}" y="{:.2}" width="{box_w:.2}" height="{:.2}" rx="3" fill="{GRAPHITE}" fill-opacity="0.85" stroke="{SLATE}"/>"#,
+            left + 6.0,
+            top + 6.0,
+            entries.len() as f64 * 18.0 + 6.0
+        );
+    }
+    let _ = writeln!(svg, r#"<g fill="{WARM_LIGHT}">"#);
+    for (row, series) in entries.iter().enumerate() {
         let y = top + 16.0 + row as f64 * 18.0;
         let x = left + 12.0;
         let _ = writeln!(
@@ -163,7 +178,7 @@ pub fn render(project: &Project) -> String {
 }
 
 pub fn export(project: &Project, path: &Path) -> Result<()> {
-    fs::write(path, render(project)).with_context(|| format!("could not write {}", path.display()))
+    write_atomic(path, render(project).as_bytes())
 }
 
 fn escape(text: &str) -> String {
@@ -217,6 +232,14 @@ mod tests {
         let svg = render(&project());
         assert!(svg.contains("a&lt;b&amp;c.csv"));
         assert!(!svg.contains(">2z<"));
+    }
+
+    #[test]
+    fn legend_has_a_backdrop_and_is_well_formed() {
+        let svg = render(&project());
+        assert!(svg.contains(r#"fill-opacity="0.85""#));
+        assert!(!svg.contains("NaN") && !svg.contains("inf"));
+        assert_eq!(svg.matches("<g").count(), svg.matches("</g>").count());
     }
 
     #[test]

@@ -36,6 +36,7 @@ pub enum PromptKind {
     ImportCsv,
     ExportCsv,
     ExportSvg,
+    SetBounds,
 }
 
 impl PromptKind {
@@ -46,6 +47,7 @@ impl PromptKind {
             Self::ImportCsv => "Import CSV",
             Self::ExportCsv => "Export CSV",
             Self::ExportSvg => "Export SVG",
+            Self::SetBounds => "Bounds x_min x_max y_min y_max",
         }
     }
 }
@@ -54,6 +56,15 @@ impl PromptKind {
 pub struct PromptState {
     pub kind: PromptKind,
     pub input: TextInput,
+    /// Set once the user was warned that the target file already exists.
+    overwrite_warned: bool,
+}
+
+impl PromptState {
+    /// An edit invalidates the "file exists" warning for the old path.
+    pub(super) fn reset_overwrite_warning(&mut self) {
+        self.overwrite_warned = false;
+    }
 }
 
 #[derive(Debug)]
@@ -93,6 +104,7 @@ pub struct App {
     confirm: Option<Armed>,
     /// Height / width of the plot area in braille dots, reported by the UI.
     plot_aspect: f64,
+    plot_size: (u16, u16),
     fit_pending: bool,
 }
 
@@ -113,6 +125,7 @@ impl App {
             armed: None,
             confirm: None,
             plot_aspect: 0.6,
+            plot_size: (0, 0),
             fit_pending: fit_view,
         };
         if app.project.series.is_empty() {
@@ -149,17 +162,29 @@ impl App {
         if width == 0 || height == 0 {
             return;
         }
+        let old_aspect = self.plot_aspect;
         self.plot_aspect = f64::from(height) / f64::from(width);
         if self.fit_pending {
             self.project.view = View::with_aspect(self.plot_aspect);
             self.fit_pending = false;
+        } else if self.plot_size != (0, 0) && self.plot_size != (width, height) {
+            // Keep the x-range and the unit ratio when the terminal is resized.
+            self.project
+                .view
+                .rescale_height(self.plot_aspect / old_aspect);
         }
+        self.plot_size = (width, height);
     }
 
     pub fn pan(&mut self, fraction_x: f64, fraction_y: f64) {
         self.project
             .view
             .pan(fraction_x * PAN_STEP, fraction_y * PAN_STEP);
+    }
+
+    /// Pans by half a screen.
+    pub fn pan_page(&mut self, fraction_x: f64, fraction_y: f64) {
+        self.project.view.pan(fraction_x * 0.5, fraction_y * 0.5);
     }
 
     pub fn zoom_in(&mut self) {
@@ -269,6 +294,9 @@ impl App {
         let text = edit.input.text().trim().to_string();
         if text.is_empty() {
             self.remove_selected();
+            if edit.original.is_some() {
+                self.set_status("Removed empty expression");
+            }
             return;
         }
         if edit.original.as_deref() != Some(text.as_str()) {
@@ -346,10 +374,18 @@ impl App {
                 .map_or_else(|| "graph.graph".to_string(), display_path),
             PromptKind::ExportCsv => self.sibling_name("csv"),
             PromptKind::ExportSvg => self.sibling_name("svg"),
+            PromptKind::SetBounds => {
+                let v = &self.project.view;
+                [v.x_min, v.x_max, v.y_min, v.y_max]
+                    .map(format_number)
+                    .join(" ")
+            }
         };
+        self.status = None;
         self.mode = Mode::Prompt(PromptState {
             kind,
             input: TextInput::suggested(default),
+            overwrite_warned: false,
         });
     }
 
@@ -368,10 +404,47 @@ impl App {
         if raw.is_empty() {
             return;
         }
+        if prompt.kind == PromptKind::SetBounds {
+            let result = parse_bounds(raw).map_err(anyhow::Error::msg).map(|view| {
+                self.project.view = view;
+                self.fit_pending = false;
+                "View updated".to_string()
+            });
+            if result.is_err() {
+                // Keep the prompt open so the numbers can be corrected.
+                self.mode = Mode::Prompt(prompt);
+            }
+            self.report(result);
+            return;
+        }
         let path = expand_home(raw);
+        let path = if prompt.kind == PromptKind::SaveAs {
+            with_default_extension(path, "graph")
+        } else {
+            path
+        };
+        let writes_file = matches!(
+            prompt.kind,
+            PromptKind::SaveAs | PromptKind::ExportCsv | PromptKind::ExportSvg
+        );
+        let is_current_project =
+            prompt.kind == PromptKind::SaveAs && self.path.as_deref() == Some(path.as_path());
+        if writes_file && !prompt.overwrite_warned && !is_current_project && path.exists() {
+            let message = format!(
+                "{} exists. Enter again to overwrite, Esc to cancel",
+                path.display()
+            );
+            self.mode = Mode::Prompt(PromptState {
+                overwrite_warned: true,
+                ..prompt
+            });
+            self.set_error(message);
+            return;
+        }
         let result = match prompt.kind {
             PromptKind::Open => self.open_file(&path),
-            PromptKind::SaveAs => self.save_to(with_default_extension(path, "graph")),
+            PromptKind::SaveAs => self.save_to(path),
+            PromptKind::SetBounds => unreachable!("handled above"),
             PromptKind::ImportCsv => self.import_csv(&path),
             PromptKind::ExportCsv => csv_io::export(&self.project, &path)
                 .map(|()| format!("Exported {}", path.display())),
@@ -444,6 +517,24 @@ impl App {
             "Unsaved changes. Press the same key again to {verb} anyway, or w to save"
         ));
         false
+    }
+}
+
+fn format_number(value: f64) -> String {
+    let text = format!("{value:.6}");
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+fn parse_bounds(raw: &str) -> Result<View, String> {
+    let numbers: Result<Vec<f64>, _> = raw
+        .split(|c: char| c.is_whitespace() || c == ',')
+        .filter(|part| !part.is_empty())
+        .map(str::parse::<f64>)
+        .collect();
+    match numbers.as_deref() {
+        Ok(&[x_min, x_max, y_min, y_max]) => View::from_bounds(x_min, x_max, y_min, y_max),
+        Ok(_) => Err("expected four numbers: x_min x_max y_min y_max".to_string()),
+        Err(_) => Err("bounds must be numbers".to_string()),
     }
 }
 
@@ -647,5 +738,58 @@ mod tests {
         app.finish_prompt();
         assert!(app.status.as_ref().unwrap().is_error);
         assert_eq!(app.project.series.len(), 1);
+    }
+
+    fn submit_prompt(app: &mut App, kind: PromptKind, text: &str) {
+        app.begin_prompt(kind);
+        if let Mode::Prompt(prompt) = &mut app.mode {
+            prompt.input = TextInput::new(text);
+        }
+        app.finish_prompt();
+    }
+
+    #[test]
+    fn bounds_prompt_sets_view_and_rejects_bad_input() {
+        let mut app = app_with(&["x"]);
+        submit_prompt(&mut app, PromptKind::SetBounds, "-5, 5 0 100");
+        assert_eq!(
+            app.project.view,
+            View::from_bounds(-5.0, 5.0, 0.0, 100.0).unwrap()
+        );
+
+        let before = app.project.view;
+        submit_prompt(&mut app, PromptKind::SetBounds, "5 -5 0 1");
+        assert_eq!(app.project.view, before);
+        assert!(app.status.as_ref().unwrap().is_error);
+        assert!(matches!(app.mode, Mode::Prompt(_)), "prompt stays open");
+
+        submit_prompt(&mut app, PromptKind::SetBounds, "1 2 3");
+        assert!(app.status.as_ref().unwrap().text.contains("four numbers"));
+    }
+
+    #[test]
+    fn existing_files_need_a_second_enter_to_overwrite() {
+        let path = env::temp_dir().join(format!("grapher-over-{}.svg", std::process::id()));
+        std::fs::write(&path, "old").unwrap();
+        let mut app = app_with(&["x"]);
+        submit_prompt(&mut app, PromptKind::ExportSvg, &path.display().to_string());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "old");
+        assert!(app.status.as_ref().unwrap().text.contains("exists"));
+        app.finish_prompt();
+        let written = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert!(written.starts_with("<svg"));
+        assert!(matches!(app.mode, Mode::Normal));
+    }
+
+    #[test]
+    fn resize_keeps_unit_ratio() {
+        let mut app = app_with(&["x"]);
+        app.set_plot_size(200, 100);
+        app.reset_view();
+        let width = app.project.view.width();
+        app.set_plot_size(200, 200);
+        assert!((app.project.view.width() - width).abs() < 1e-9);
+        assert!((app.project.view.height() / app.project.view.width() - 1.0).abs() < 1e-9);
     }
 }

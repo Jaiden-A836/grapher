@@ -36,6 +36,20 @@ impl App {
             KeyCode::Char('i') => self.begin_prompt(PromptKind::ImportCsv),
             KeyCode::Char('x') => self.begin_prompt(PromptKind::ExportCsv),
             KeyCode::Char('v') => self.begin_prompt(PromptKind::ExportSvg),
+            KeyCode::Char('b') => self.begin_prompt(PromptKind::SetBounds),
+            KeyCode::Left | KeyCode::Right | KeyCode::Up | KeyCode::Down
+                if key.modifiers.contains(KeyModifiers::SHIFT) =>
+            {
+                let (dx, dy) = match key.code {
+                    KeyCode::Left => (-1.0, 0.0),
+                    KeyCode::Right => (1.0, 0.0),
+                    KeyCode::Up => (0.0, 1.0),
+                    _ => (0.0, -1.0),
+                };
+                self.pan_page(dx, dy);
+            }
+            KeyCode::PageUp => self.pan_page(0.0, 1.0),
+            KeyCode::PageDown => self.pan_page(0.0, -1.0),
             KeyCode::Tab | KeyCode::BackTab => {
                 self.focus = match self.focus {
                     Focus::Panel => Focus::Plot,
@@ -92,11 +106,13 @@ impl App {
             KeyCode::Enter => return self.finish_prompt(),
             KeyCode::Esc => {
                 self.mode = Mode::Normal;
+                self.status = None;
                 return;
             }
             _ => {}
         }
         if let Mode::Prompt(prompt) = &mut self.mode {
+            prompt.reset_overwrite_warning();
             edit_text(&mut prompt.input, key.code, ctrl);
         }
     }

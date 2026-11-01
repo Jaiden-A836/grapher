@@ -3,6 +3,7 @@
 mod app;
 mod csv_io;
 mod expr;
+mod fsutil;
 mod input;
 mod model;
 mod plot;

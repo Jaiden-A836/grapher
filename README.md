@@ -43,7 +43,9 @@ Panel focus is the default; `Tab` switches between the expression panel and the 
 | `c` | Cycle the graph color |
 | `↑` `↓` / `k` `j` | Select expression (panel) or pan vertically (graph) |
 | `←` `→` / `h` `l` | Pan horizontally |
-| `+` / `-` | Zoom in / out |
+| `Shift`+arrows / `PgUp` `PgDn` | Pan half a screen |
+| `+` / `-` | Zoom in / out (around the view center) |
+| `b` | Set exact view bounds (`x_min x_max y_min y_max`) |
 | `0` / `r` | Reset the view |
 | `g` | Toggle the grid |
 | `w` / `Ctrl+S` | Save (asks for a path if the project has none) |
@@ -54,14 +56,21 @@ Panel focus is the default; `Tab` switches between the expression panel and the 
 | `v` | Export the view as SVG |
 | `q` / `Ctrl+C` | Quit (press twice with unsaved changes) |
 
-Path prompts: typing replaces the suggested path; `←` `→` or `Backspace` edit it. `~/` is expanded.
+Path prompts: typing replaces the suggested path; `←` `→` or `Backspace` edit it. `~/` is expanded. If the target file already exists, `Enter` warns and a second `Enter` overwrites it. Resizing the terminal keeps the x-range and the 1:1 unit ratio.
 
 ## File formats
 
-- **`.graph`**: native, versioned, human-readable TOML. Stores expressions, datasets, colors, visibility, view bounds and grid setting. Files with a newer `version` than this build understands are rejected.
+- **`.graph`**: native, versioned, human-readable TOML. Stores expressions, datasets, colors, visibility, view bounds and grid setting. Files with an unsupported `version`, invalid bounds, bad colors or non-finite dataset values are rejected with an error message and the open project is left untouched. Files are written atomically (temporary file, then rename).
 - **CSV import**: one `x,y` pair per row; extra columns are ignored only if numeric, a single column is plotted against its row index, and a non-numeric first row is treated as a header. The view is fitted to the imported data.
 - **CSV export**: `series,x,y` rows for every visible series. Expressions are sampled at 1000 points across the current x-range.
-- **SVG export**: the current view as an 800×600 vector image with grid, axes, labels and legend.
+- **SVG export**: the current view as an 800×600 vector image with grid, axes, labels and a legend on a dark background. Hidden series and invalid expressions are omitted.
+
+## Known limitations
+
+- Expressions are functions of `x` only; implicit equations, inequalities and parametric or polar plots are not supported.
+- Curves are drawn with braille characters, so resolution is limited by the terminal; a truecolor terminal is required for the intended colors.
+- Zoom is centered on the view; use `b` or panning to reach a specific region.
+- No mouse support.
 
 ## Development
 

@@ -35,6 +35,24 @@ impl View {
         self.y_max - self.y_min
     }
 
+    /// Builds a view from user-supplied bounds, explaining what is wrong.
+    pub fn from_bounds(x_min: f64, x_max: f64, y_min: f64, y_max: f64) -> Result<Self, String> {
+        let view = Self {
+            x_min,
+            x_max,
+            y_min,
+            y_max,
+        };
+        if !view.is_valid() {
+            return Err("bounds must be finite with min < max".to_string());
+        }
+        let in_range = |span: f64| (2.0 * MIN_SPAN..=2.0 * MAX_SPAN).contains(&span);
+        if !in_range(view.width()) || !in_range(view.height()) {
+            return Err("range is too small or too large".to_string());
+        }
+        Ok(view)
+    }
+
     /// True when all bounds are finite and form a non-empty rectangle.
     pub fn is_valid(&self) -> bool {
         [self.x_min, self.x_max, self.y_min, self.y_max]
@@ -63,6 +81,17 @@ impl View {
         self.x_max += dx;
         self.y_min += dy;
         self.y_max += dy;
+    }
+
+    /// Multiplies the y-range around its center by `factor`.
+    pub fn rescale_height(&mut self, factor: f64) {
+        if !(factor.is_finite() && factor > 0.0) {
+            return;
+        }
+        let cy = (self.y_min + self.y_max) / 2.0;
+        let half = (self.height() * factor / 2.0).clamp(MIN_SPAN, MAX_SPAN);
+        self.y_min = cy - half;
+        self.y_max = cy + half;
     }
 
     /// Scales the view around its center; `factor < 1` zooms in.
@@ -233,6 +262,15 @@ mod tests {
             ..View::default()
         };
         assert!(!view.is_valid());
+    }
+
+    #[test]
+    fn from_bounds_validates() {
+        assert!(View::from_bounds(-1.0, 1.0, -2.0, 2.0).is_ok());
+        assert!(View::from_bounds(1.0, -1.0, 0.0, 1.0).is_err());
+        assert!(View::from_bounds(f64::NAN, 1.0, 0.0, 1.0).is_err());
+        assert!(View::from_bounds(0.0, 1e-12, 0.0, 1.0).is_err());
+        assert!(View::from_bounds(0.0, 1e12, 0.0, 1.0).is_err());
     }
 
     #[test]

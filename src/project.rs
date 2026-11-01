@@ -6,6 +6,7 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
+use crate::fsutil::write_atomic;
 use crate::model::{Dataset, Project, Series, Source, View};
 use crate::theme::Rgb;
 
@@ -102,15 +103,13 @@ pub fn from_str(text: &str) -> Result<Project> {
     }
     let file: ProjectFile = toml::from_str(text).context("not a valid .graph file")?;
 
-    let view = View {
-        x_min: file.view.x_min,
-        x_max: file.view.x_max,
-        y_min: file.view.y_min,
-        y_max: file.view.y_max,
-    };
-    if !view.is_valid() {
-        bail!("invalid view bounds in .graph file");
-    }
+    let view = View::from_bounds(
+        file.view.x_min,
+        file.view.x_max,
+        file.view.y_min,
+        file.view.y_max,
+    )
+    .map_err(|reason| anyhow::anyhow!("invalid view in .graph file: {reason}"))?;
 
     let series = file
         .series
@@ -119,13 +118,18 @@ pub fn from_str(text: &str) -> Result<Project> {
             let color: Rgb = entry.color.parse().map_err(anyhow::Error::msg)?;
             let mut series = match entry.source {
                 SourceFile::Expression { text } => Series::expression(text, color),
-                SourceFile::Dataset { name, points } => Series::dataset(
-                    Dataset {
-                        name,
-                        points: points.into_iter().map(|[x, y]| (x, y)).collect(),
-                    },
-                    color,
-                ),
+                SourceFile::Dataset { name, points } => {
+                    if points.iter().flatten().any(|v| !v.is_finite()) {
+                        bail!("dataset '{name}' contains a non-finite value");
+                    }
+                    Series::dataset(
+                        Dataset {
+                            name,
+                            points: points.into_iter().map(|[x, y]| (x, y)).collect(),
+                        },
+                        color,
+                    )
+                }
             };
             series.visible = entry.visible;
             Ok(series)
@@ -141,7 +145,7 @@ pub fn from_str(text: &str) -> Result<Project> {
 
 pub fn save(project: &Project, path: &Path) -> Result<()> {
     let text = to_string(project)?;
-    fs::write(path, text).with_context(|| format!("could not write {}", path.display()))
+    write_atomic(path, text.as_bytes())
 }
 
 pub fn load(path: &Path) -> Result<Project> {
@@ -225,6 +229,18 @@ mod tests {
         let bad_color = "version = 1\n[view]\nx_min=0\nx_max=1\ny_min=0\ny_max=1\n\
             [[series]]\nkind=\"expression\"\ntext=\"x\"\ncolor=\"red\"\n";
         assert!(from_str(bad_color).is_err());
+    }
+
+    #[test]
+    fn rejects_non_finite_dataset_values_and_extreme_views() {
+        let head = "version = 1\n[view]\nx_min=0\nx_max=1\ny_min=0\ny_max=1\n";
+        let nan = format!(
+            "{head}[[series]]\nkind=\"dataset\"\nname=\"d\"\npoints=[[0.0, nan]]\ncolor=\"#4FB3E8\"\n"
+        );
+        let err = from_str(&nan).unwrap_err().to_string();
+        assert!(err.contains("non-finite"), "{err}");
+        let tiny = "version = 1\n[view]\nx_min=0\nx_max=1e-12\ny_min=0\ny_max=1\n";
+        assert!(from_str(tiny).is_err());
     }
 
     #[test]

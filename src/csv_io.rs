@@ -1,11 +1,12 @@
 //! CSV import of coordinate datasets and CSV export of graph data.
 
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::{Read, Write};
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 
+use crate::fsutil::write_atomic;
 use crate::model::{Dataset, Project, Source};
 use crate::plot::{EXPORT_SAMPLES, sample_function};
 
@@ -89,7 +90,7 @@ pub fn write(project: &Project, writer: impl Write) -> Result<()> {
 pub fn export(project: &Project, path: &Path) -> Result<()> {
     let mut buffer = Vec::new();
     write(project, &mut buffer)?;
-    fs::write(path, buffer).with_context(|| format!("could not write {}", path.display()))
+    write_atomic(path, &buffer)
 }
 
 #[cfg(test)]
