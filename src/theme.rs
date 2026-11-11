@@ -36,12 +36,36 @@ impl FromStr for Rgb {
     }
 }
 
-pub const GRAPHITE: Rgb = Rgb(0x17, 0x1B, 0x21);
-pub const SLATE: Rgb = Rgb(0x34, 0x3B, 0x46);
-pub const BURNT_ORANGE: Rgb = Rgb(0xD9, 0x78, 0x39);
-pub const RUST_RED: Rgb = Rgb(0xA9, 0x4E, 0x3B);
-pub const STEEL: Rgb = Rgb(0x8F, 0x9C, 0xAC);
-pub const WARM_LIGHT: Rgb = Rgb(0xE5, 0xE8, 0xEE);
+pub const GRAPHITE: Rgb = Rgb(
+    forge_tui::rgb::GRAPHITE.0,
+    forge_tui::rgb::GRAPHITE.1,
+    forge_tui::rgb::GRAPHITE.2,
+);
+pub const SLATE: Rgb = Rgb(
+    forge_tui::rgb::SLATE.0,
+    forge_tui::rgb::SLATE.1,
+    forge_tui::rgb::SLATE.2,
+);
+pub const BURNT_ORANGE: Rgb = Rgb(
+    forge_tui::rgb::BURNT_ORANGE.0,
+    forge_tui::rgb::BURNT_ORANGE.1,
+    forge_tui::rgb::BURNT_ORANGE.2,
+);
+pub const RUST_RED: Rgb = Rgb(
+    forge_tui::rgb::RUST_RED.0,
+    forge_tui::rgb::RUST_RED.1,
+    forge_tui::rgb::RUST_RED.2,
+);
+pub const STEEL: Rgb = Rgb(
+    forge_tui::rgb::STEEL.0,
+    forge_tui::rgb::STEEL.1,
+    forge_tui::rgb::STEEL.2,
+);
+pub const WARM_LIGHT: Rgb = Rgb(
+    forge_tui::rgb::WARM_LIGHT.0,
+    forge_tui::rgb::WARM_LIGHT.1,
+    forge_tui::rgb::WARM_LIGHT.2,
+);
 
 /// Graph colors, chosen to stay apart from the orange/red application accents.
 pub const SERIES_PALETTE: [Rgb; 6] = [
