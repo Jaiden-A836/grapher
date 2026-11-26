@@ -9,7 +9,9 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph};
 
-use crate::app::{App, Focus, Mode};
+use forge_ui::kit::{Button, draw_buttons};
+
+use crate::app::{App, Focus, Hit, Mode};
 use crate::plot::{format_tick, tick_step};
 use crate::theme::{BURNT_ORANGE, GRAPHITE, RUST_RED, SLATE, STEEL, WARM_LIGHT};
 
@@ -24,7 +26,9 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         area,
     );
 
-    let [main, status, hints] = Layout::vertical([
+    app.hits.clear();
+    let [tools, main, status, hints] = Layout::vertical([
+        Constraint::Length(1),
         Constraint::Min(3),
         Constraint::Length(1),
         Constraint::Length(1),
@@ -34,10 +38,38 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     let [panel_area, plot_area] =
         Layout::horizontal([Constraint::Length(panel_width), Constraint::Min(0)]).areas(main);
 
+    draw_toolbar(frame, tools, app);
     panel::render(frame, panel_area, app);
     draw_plot(frame, plot_area, app);
     draw_status(frame, status, app);
     draw_hints(frame, hints, app);
+}
+
+fn draw_toolbar(frame: &mut Frame, area: Rect, app: &mut App) {
+    frame.render_widget(
+        Block::new().style(Style::new().bg(forge_ui::theme::surface_raised())),
+        area,
+    );
+    let has_series = !app.project.series.is_empty();
+    let left = [
+        Button::new("Add", Hit::Key('a')),
+        Button::new("Edit", Hit::Key('e')).enabled(has_series),
+        Button::new("Show", Hit::Key('t')).enabled(has_series),
+        Button::new("Color", Hit::Key('c')).enabled(has_series),
+        Button::new("Delete", Hit::Key('d')).enabled(has_series),
+        Button::new("Zoom +", Hit::Key('+')),
+        Button::new("Zoom \u{2212}", Hit::Key('-')),
+        Button::new("Reset", Hit::Key('0')),
+        Button::new("Grid", Hit::Key('g')).on(app.project.grid),
+        Button::new("Bounds", Hit::Key('b')),
+        Button::new("Open", Hit::Key('o')),
+        Button::new("Save", Hit::Key('w')),
+        Button::new("CSV in", Hit::Key('i')),
+        Button::new("CSV out", Hit::Key('x')),
+        Button::new("SVG", Hit::Key('v')),
+    ];
+    let right = [Button::new("Quit", Hit::Key('q'))];
+    draw_buttons(frame, &mut app.hits, area, &left, &right);
 }
 
 fn pane_block(title: String, focused: bool) -> Block<'static> {
@@ -61,6 +93,8 @@ fn draw_plot(frame: &mut Frame, area: Rect, app: &mut App) {
         inner.height.saturating_mul(4),
     );
     frame.render_widget(plot_view::PlotView::new(&app.project), inner);
+    app.plot_rect = inner;
+    app.hits.push(inner, Hit::Plot);
 }
 
 fn draw_status(frame: &mut Frame, area: Rect, app: &App) {

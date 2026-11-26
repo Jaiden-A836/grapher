@@ -1,11 +1,15 @@
 //! Application state and the operations the key bindings trigger.
 
 mod keys;
+mod mouse;
 
 use std::env;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
+use forge_ui::kit::HitMap;
+use ratatui::layout::Rect;
+use std::time::Instant;
 
 use crate::input::TextInput;
 use crate::model::{Project, Series, Source, View};
@@ -15,6 +19,19 @@ use crate::{csv_io, project, svg};
 const PAN_STEP: f64 = 0.1;
 const ZOOM_IN: f64 = 0.8;
 const ZOOM_OUT: f64 = 1.25;
+
+/// What a pressed region of the screen does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Hit {
+    /// The same as pressing this key in normal mode.
+    Key(char),
+    /// An expression row.
+    Series(usize),
+    /// The show/hide marker of an expression row.
+    Toggle(usize),
+    /// The plot area.
+    Plot,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Focus {
@@ -106,6 +123,11 @@ pub struct App {
     plot_aspect: f64,
     plot_size: (u16, u16),
     fit_pending: bool,
+    pub hits: HitMap<Hit>,
+    /// The plot's cells, as drawn last frame.
+    pub plot_rect: Rect,
+    drag: Option<(u16, u16)>,
+    last_click: Option<(Instant, usize)>,
 }
 
 impl App {
@@ -127,6 +149,10 @@ impl App {
             plot_aspect: 0.6,
             plot_size: (0, 0),
             fit_pending: fit_view,
+            hits: HitMap::default(),
+            plot_rect: Rect::default(),
+            drag: None,
+            last_click: None,
         };
         if app.project.series.is_empty() {
             app.add_expression();

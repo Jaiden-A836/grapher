@@ -94,6 +94,22 @@ impl View {
         self.y_max = cy + half;
     }
 
+    /// Scales the view around the point at fractions (`fx` from the left, `fy` from the top)
+    /// of the view, so that point stays under the pointer; `factor < 1` zooms in.
+    pub fn zoom_at(&mut self, factor: f64, fx: f64, fy: f64) {
+        if !(factor.is_finite() && factor > 0.0) {
+            return;
+        }
+        let px = self.x_min + fx * self.width();
+        let py = self.y_max - fy * self.height();
+        let width = (self.width() * factor).clamp(2.0 * MIN_SPAN, 2.0 * MAX_SPAN);
+        let height = (self.height() * factor).clamp(2.0 * MIN_SPAN, 2.0 * MAX_SPAN);
+        self.x_min = px - fx * width;
+        self.x_max = self.x_min + width;
+        self.y_max = py + fy * height;
+        self.y_min = self.y_max - height;
+    }
+
     /// Scales the view around its center; `factor < 1` zooms in.
     pub fn zoom(&mut self, factor: f64) {
         let cx = (self.x_min + self.x_max) / 2.0;

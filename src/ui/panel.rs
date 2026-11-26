@@ -38,11 +38,13 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
 
     let mut lines: Vec<Line> = Vec::new();
     let mut selected_range = (0, 0);
+    let mut starts: Vec<usize> = Vec::new();
     let mut cursor: Option<(usize, usize)> = None;
 
     for (index, series) in app.project.series.iter().enumerate() {
         let is_selected = index == app.selected;
         let start = lines.len();
+        starts.push(start);
 
         let marker = if series.visible { "●" } else { "○" };
         let marker_color = if series.visible {
@@ -104,6 +106,17 @@ pub fn render(frame: &mut Frame, area: Rect, app: &mut App) {
         .min(selected_range.0)
         .min(lines.len().saturating_sub(1));
     app.panel_scroll = scroll;
+    for (index, &start) in starts.iter().enumerate() {
+        if start >= scroll && start - scroll < height {
+            let y = inner.y + u16::try_from(start - scroll).unwrap_or(0);
+            app.hits.push(
+                Rect::new(inner.x, y, inner.width, 1),
+                crate::app::Hit::Series(index),
+            );
+            app.hits
+                .push(Rect::new(inner.x, y, 3, 1), crate::app::Hit::Toggle(index));
+        }
+    }
 
     let visible: Vec<Line> = lines.into_iter().skip(scroll).take(height).collect();
     frame.render_widget(

@@ -30,6 +30,10 @@ Type `y = x^2`, `sin(x)`, `f(x) = 2x + 3` or a bare right-hand side. Implicit mu
 
 Invalid input is reported under the expression and in the status line. Implicit equations such as `x^2 + y^2 = 1`, inequalities and `y` on the right-hand side are not supported.
 
+## Mouse
+
+The toolbar runs every command. Click an expression to select it, double-click to edit, click its dot to show or hide it, and scroll over the list to move the selection. On the graph, drag to pan and scroll to zoom at the pointer.
+
 ## Shortcuts
 
 Panel focus is the default; `Tab` switches between the expression panel and the graph.
@@ -70,7 +74,6 @@ Path prompts: typing replaces the suggested path; `←` `→` or `Backspace` edi
 - Expressions are functions of `x` only; implicit equations, inequalities and parametric or polar plots are not supported.
 - Curves are drawn with braille characters, so resolution is limited by the terminal; a truecolor terminal is required for the intended colors.
 - Zoom is centered on the view; use `b` or panning to reach a specific region.
-- No mouse support.
 
 ## Development
 
